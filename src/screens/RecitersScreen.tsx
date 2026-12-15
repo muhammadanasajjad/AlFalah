@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Screen } from '../components/Screen';
 import { theme } from '../theme';
 import { fetchReciters } from '../api/qul';
@@ -99,10 +99,18 @@ export function RecitersScreen() {
     const count = downloadedCount(item.id);
     const currentStatus = downloadStatus(item.id, store.currentSurah);
     const currentProgress = downloadProgress(item.id, store.currentSurah);
+    const initials = item.name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || 'R';
     return (
       <View style={[styles.card, selected && styles.cardSelected]}>
         <Pressable onPress={() => { store.setSelectedReciterId(item.id); setExpanded(isOpen ? null : item.id); }}>
           <View style={styles.cardHeader}>
+            {item.imageUrl ? (
+              <Image source={{ uri: item.imageUrl }} style={styles.avatar} />
+            ) : (
+              <View style={styles.avatarFallback}>
+                <Text style={styles.avatarFallbackText}>{initials}</Text>
+              </View>
+            )}
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{item.name}</Text>
               <Text style={styles.meta}>
@@ -189,7 +197,10 @@ const styles = StyleSheet.create({
   list: { padding: 12, paddingBottom: 30 },
   card: { backgroundColor: theme.colours.surface, borderRadius: theme.radius.md, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: theme.colours.border },
   cardSelected: { borderColor: theme.colours.primary },
-  cardHeader: { flexDirection: 'row', alignItems: 'center' },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: theme.colours.surfaceAlt },
+  avatarFallback: { width: 44, height: 44, borderRadius: 22, backgroundColor: theme.colours.primaryMuted, alignItems: 'center', justifyContent: 'center' },
+  avatarFallbackText: { color: theme.colours.text, fontSize: 13, fontWeight: '700' },
   name: { color: theme.colours.text, fontSize: 15, fontWeight: '600' },
   meta: { color: theme.colours.textMuted, fontSize: 12, marginTop: 4 },
   selectText: { color: theme.colours.primary, fontSize: 13, marginLeft: 10 },

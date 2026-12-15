@@ -2,6 +2,7 @@ import React from 'react';
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ReaderScreen } from '../screens/ReaderScreen';
 import { RecitersScreen } from '../screens/RecitersScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
@@ -31,6 +32,9 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
 }
 
 export function RootNavigator() {
+  const insets = useSafeAreaInsets();
+  const bottom = Math.max(insets.bottom, 8);
+
   return (
     <NavigationContainer theme={navTheme}>
       <Tab.Navigator
@@ -39,8 +43,8 @@ export function RootNavigator() {
           tabBarStyle: {
             backgroundColor: theme.colours.surface,
             borderTopColor: theme.colours.border,
-            height: 60,
-            paddingBottom: 8,
+            height: 52 + bottom,
+            paddingBottom: bottom,
             paddingTop: 8,
           },
           tabBarActiveTintColor: theme.colours.primary,

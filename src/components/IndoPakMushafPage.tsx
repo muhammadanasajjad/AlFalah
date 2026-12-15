@@ -14,7 +14,7 @@ interface Props {
   activeAyahKey: string | null;
   fontSize: number;
   width: number;
-  onSelectAyah: (key: string) => void;
+  onPressOutAyah?: (key: string) => void;
   onLongPressAyah: (ayah: Ayah, ayahs: Ayah[]) => void;
 }
 
@@ -26,7 +26,7 @@ export function IndoPakMushafPage({
   activeAyahKey,
   fontSize,
   width,
-  onSelectAyah,
+  onPressOutAyah,
   onLongPressAyah,
 }: Props) {
   const [ayahs, setAyahs] = useState<Ayah[]>([]);
@@ -80,7 +80,7 @@ export function IndoPakMushafPage({
     return (
       <Text
         key={`${verseKey}-${word.position || index}`}
-        onPress={() => onSelectAyah(verseKey)}
+        onPressOut={() => onPressOutAyah?.(verseKey)}
         onLongPress={() => onLongPressAyah(token.ayah, ayahs)}
         style={[
           styles.word,
@@ -99,7 +99,7 @@ export function IndoPakMushafPage({
   };
 
   return (
-    <View style={[styles.page, { width, minHeight: minPageHeight }]}>
+    <View style={[styles.page, { width, minHeight: minPageHeight, flexGrow: 1 }]}>
       {loading && ayahs.length === 0 ? (
         <View style={styles.center}>
           <ActivityIndicator color={theme.colours.primary} />
@@ -177,10 +177,10 @@ const styles = StyleSheet.create({
   page: {
     paddingHorizontal: 2,
     paddingVertical: 8,
-    backgroundColor: theme.colours.surface,
-    borderWidth: 1,
-    borderColor: theme.colours.border,
-    borderRadius: theme.radius.md,
+    backgroundColor: 'transparent',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colours.border,
+    justifyContent: 'center',
   },
   line: {
     alignItems: 'center',

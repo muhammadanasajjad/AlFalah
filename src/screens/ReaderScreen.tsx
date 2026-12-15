@@ -9,6 +9,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import { AyahRow } from '../components/AyahRow';
@@ -16,7 +17,7 @@ import { PlayerBar } from '../components/PlayerBar';
 import { IndoPakMushafPage } from '../components/IndoPakMushafPage';
 import { QcfMushafPage } from '../components/QcfMushafPage';
 import { Screen } from '../components/Screen';
-import { fetchBismillahText, fetchChapters, fetchVersesByChapter } from '../api/quranFoundation';
+import { fetchBismillahText, fetchChapters, fetchVersePageNumber, fetchVersesByChapter } from '../api/quranFoundation';
 import { fetchReciters } from '../api/qul';
 import { cacheKeys, getCached, setCached } from '../services/cache';
 import { audioPlayer } from '../services/audioPlayer';
@@ -30,13 +31,14 @@ import { ayahKeyToParts, TOTAL_INDOPAK_15_LINE_PAGES, TOTAL_PAGES } from '../uti
 export function ReaderScreen() {
   const store = useAppStore();
   const { width, height } = useWindowDimensions();
-  const lineFontSize = store.arabicScript === 'indopak'
-    ? Math.min(store.fontSizeArabic, Math.max(12, (width - 8) / 27))
-    : Math.max(12, Math.min((width - 8) / 18, store.fontSizeArabic * 1.6));
-  const pageHeight = Math.max(
-    height - 150,
-    lineFontSize * (store.arabicScript === 'indopak' ? 2.2 : 2.15) * 15 + 24
-  );
+  const pageWidth = Math.max(200, width - 8);
+  const contentFontSize = store.arabicScript === 'indopak'
+    ? Math.min(store.fontSizeArabic, Math.max(12, (pageWidth - 8) / 27))
+    : Math.max(12, Math.min((pageWidth - 8) / 18, store.fontSizeArabic * 1.6));
+  const contentLineHeight = contentFontSize * (store.arabicScript === 'indopak' ? 2.2 : 2.15);
+  const chrome = 56; // wrapper + page padding/borders
+  const shortPageHeight = Math.max(420, height - 170, contentLineHeight * 8 + chrome);
+  const tallPageHeight = Math.max(420, height - 170, contentLineHeight * 15 + chrome);
   const maxPage = store.arabicScript === 'indopak'
     ? TOTAL_INDOPAK_15_LINE_PAGES
     : TOTAL_PAGES;
@@ -71,31 +73,36 @@ export function ReaderScreen() {
     }, 500);
   }, []);
 
-  const goToPage = useCallback((page: number) => {
-    const next = Math.max(1, Math.min(maxPage, page));
-    beginProgrammaticPageScroll();
-    setCurrentPage(next);
-    pagerRef.current?.scrollToIndex({
-      index: next - 1,
-      animated: true,
-      viewPosition: 0,
-    });
-  }, [beginProgrammaticPageScroll, maxPage, setCurrentPage]);
+
+  const getPageHeight = useCallback((page: number) => (page <= 2 ? shortPageHeight : tallPageHeight), [shortPageHeight, tallPageHeight]);
+  const getPageOffset = useCallback((page: number) => {
+    const clamped = Math.max(1, Math.min(maxPage, page));
+    const firstTwo = Math.min(clamped - 1, 2);
+    const rest = Math.max(0, clamped - 1 - 2);
+    return firstTwo * shortPageHeight + rest * tallPageHeight;
+  }, [maxPage, shortPageHeight, tallPageHeight]);
 
   const handlePageScrollEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (suppressPageUpdateRef.current) return;
     const offset = Math.max(0, event.nativeEvent.contentOffset.y);
-    const next = Math.max(1, Math.min(maxPage, Math.round(offset / pageHeight) + 1));
+    let next = 1;
+    if (offset < shortPageHeight * 2) {
+      next = Math.floor((offset + shortPageHeight * 0.5) / shortPageHeight) + 1;
+    } else {
+      next = 3 + Math.floor(((offset - shortPageHeight * 2) + tallPageHeight * 0.5) / tallPageHeight);
+    }
+    next = Math.max(1, Math.min(maxPage, next));
     const state = useAppStore.getState();
     if (state.currentPage !== next) state.setCurrentPage(next);
-  }, [maxPage, pageHeight]);
+  }, [maxPage, shortPageHeight, tallPageHeight]);
 
-  const openAyahMenu = useCallback((ayah: Ayah, source: Ayah[] = ayahs) => {
-    store.setSelectedAyahKey(ayah.verse_key);
+  const openAyahMenu = useCallback((ayah: Ayah, source: Ayah[]) => {
     setMenuAyah({ ayah, source });
-  }, [store, ayahs]);
+  }, []);
 
-  const closeAyahMenu = useCallback(() => setMenuAyah(null), []);
+  const closeAyahMenu = useCallback(() => {
+    setMenuAyah(null);
+  }, []);
 
   useEffect(() => () => {
     if (suppressPageTimerRef.current) clearTimeout(suppressPageTimerRef.current);
@@ -153,86 +160,208 @@ export function ReaderScreen() {
     return () => { mounted = false; };
   }, [store.arabicScript]);
 
-  const loadAyahs = useCallback(async () => {
+  const loadSurahAyahs = useCallback(async (surah: number) => {
+    const key = cacheKeys.chapter(surah, store.selectedTranslationId, store.arabicScript);
+    const cached = await getCached<Ayah[]>(key);
+    if (cached?.length) return cached;
+    const fresh = await fetchVersesByChapter(surah, store.selectedTranslationId, store.arabicScript);
+    if (fresh.length) await setCached(key, fresh);
+    return fresh;
+  }, [store.selectedTranslationId, store.arabicScript]);
+
+  const appendSurah = useCallback(async (surah: number) => {
+    if (surah < 1 || surah > 114) return [] as Ayah[];
+    const fresh = await loadSurahAyahs(surah);
+    if (!fresh.length) return [] as Ayah[];
+    setAyahs((prev) => {
+      const seen = new Set(prev.map((a) => a.verse_key));
+      const merged = [...prev, ...fresh.filter((a) => !seen.has(a.verse_key))];
+      merged.sort((a, b) => {
+        const pa = ayahKeyToParts(a.verse_key);
+        const pb = ayahKeyToParts(b.verse_key);
+        return pa.surah !== pb.surah ? pa.surah - pb.surah : pa.ayah - pb.ayah;
+      });
+      return merged;
+    });
+    return fresh;
+  }, [loadSurahAyahs]);
+
+  const translationBaseKeyRef = useRef<string | null>(null);
+  useEffect(() => {
     if (store.viewMode !== 'translation') {
-      setLoading(false);
+      translationBaseKeyRef.current = null;
       return;
     }
-    setLoading(true);
-    setError(null);
-    try {
-      const key = cacheKeys.chapter(store.currentSurah, store.selectedTranslationId, store.arabicScript);
-      const cached = await getCached<Ayah[]>(key);
-      if (cached?.length) setAyahs(cached);
-      const fresh = await fetchVersesByChapter(
-        store.currentSurah,
-        store.selectedTranslationId,
-        store.arabicScript
-      );
-      if (fresh.length) {
+    const baseKey = `${store.currentSurah}:${store.selectedTranslationId}:${store.arabicScript}`;
+    if (translationBaseKeyRef.current === baseKey) return;
+    translationBaseKeyRef.current = baseKey;
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const fresh = await loadSurahAyahs(store.currentSurah);
+        if (cancelled) return;
         setAyahs(fresh);
-        setCached(key, fresh);
-      } else if (!cached?.length) {
-        setAyahs([]);
+      } catch (e: any) {
+        if (!cancelled) setError(e?.message || 'Failed to load Quran data.');
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    } catch (e: any) {
-      if (!ayahs.length) setError(e?.message || 'Failed to load Quran data.');
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    store.viewMode,
-    store.currentSurah,
-    store.selectedTranslationId,
-    store.arabicScript,
-    ayahs.length,
-  ]);
+    })();
+    return () => { cancelled = true; };
+  }, [store.viewMode, store.currentSurah, store.selectedTranslationId, store.arabicScript, loadSurahAyahs]);
 
-  useEffect(() => {
-    void Promise.resolve().then(loadAyahs);
-  }, [loadAyahs]);
+  const prependSurah = useCallback(async (surah: number) => {
+    if (surah < 1 || surah > 114) return [] as Ayah[];
+    const fresh = await loadSurahAyahs(surah);
+    if (!fresh.length) return [] as Ayah[];
+    setAyahs((prev) => {
+      const seen = new Set(prev.map((a) => a.verse_key));
+      const merged = [...fresh.filter((a) => !seen.has(a.verse_key)), ...prev];
+      merged.sort((a, b) => {
+        const pa = ayahKeyToParts(a.verse_key);
+        const pb = ayahKeyToParts(b.verse_key);
+        return pa.surah !== pb.surah ? pa.surah - pb.surah : pa.ayah - pb.ayah;
+      });
+      return merged;
+    });
+    return fresh;
+  }, [loadSurahAyahs]);
+
+  const loadMoreAyahs = useCallback(async () => {
+    if (store.viewMode !== 'translation' || loading) return;
+    const last = ayahs[ayahs.length - 1];
+    const lastSurah = last ? ayahKeyToParts(last.verse_key).surah : store.currentSurah;
+    if (lastSurah >= 114) return;
+    const nextSurah = lastSurah + 1;
+    if (ayahs.some((a) => ayahKeyToParts(a.verse_key).surah === nextSurah)) return;
+    try {
+      await appendSurah(nextSurah);
+    } catch {
+      // ignore background append failure
+    }
+  }, [store.viewMode, loading, ayahs, store.currentSurah, appendSurah]);
+
+  const loadingPrevRef = useRef(false);
+  const loadPrevAyahs = useCallback(async () => {
+    if (store.viewMode !== 'translation' || loading || loadingPrevRef.current) return;
+    const first = ayahs[0];
+    const firstSurah = first ? ayahKeyToParts(first.verse_key).surah : store.currentSurah;
+    if (firstSurah <= 1) return;
+    const prevSurah = firstSurah - 1;
+    if (ayahs.some((a) => ayahKeyToParts(a.verse_key).surah === prevSurah)) return;
+    loadingPrevRef.current = true;
+    try {
+      await prependSurah(prevSurah);
+    } catch {
+      // ignore
+    } finally {
+      loadingPrevRef.current = false;
+    }
+  }, [store.viewMode, loading, ayahs, store.currentSurah, prependSurah]);
 
   useEffect(() => {
     if (store.viewMode !== 'page') {
       initializedPageKeyRef.current = null;
       return;
     }
-    const clamped = Math.max(1, Math.min(store.currentPage, maxPage));
-    if (clamped !== store.currentPage) {
+    const state = useAppStore.getState();
+    const clamped = Math.max(1, Math.min(state.currentPage, maxPage));
+    if (clamped !== state.currentPage) {
       setCurrentPage(clamped);
       return;
     }
     if (store.arabicScript === 'madani') preloadQcfPageFonts(clamped);
     const key = `${store.arabicScript}:${maxPage}`;
-    if (initializedPageKeyRef.current === key) return;
-    initializedPageKeyRef.current = key;
+    const needsInit = initializedPageKeyRef.current !== key;
+    if (needsInit) initializedPageKeyRef.current = key;
     beginProgrammaticPageScroll();
-    pagerRef.current?.scrollToIndex({
-      index: clamped - 1,
-      animated: false,
-      viewPosition: 0,
+    requestAnimationFrame(() => {
+      pagerRef.current?.scrollToOffset({
+        offset: getPageOffset(clamped),
+        animated: false,
+      });
     });
   }, [
     store.viewMode,
     store.arabicScript,
-    store.currentPage,
     maxPage,
     setCurrentPage,
     beginProgrammaticPageScroll,
+    getPageOffset,
   ]);
 
+
   const pState = audioPlayer.getState();
-  const activeAyahKey = useMemo(() => {
-    if (!pState.isLoaded) return null;
-    return audioPlayer.getCurrentAyahKeyByPosition(pState.positionMillis) || pState.currentAyahKey;
+  const rawActiveAyahKey = useMemo(() => {
+    if (pState.isLoaded) {
+      return audioPlayer.getCurrentAyahKeyByPosition(pState.positionMillis) ?? pState.currentAyahKey;
+    }
+    return pState.currentAyahKey;
   }, [pState.isLoaded, pState.positionMillis, pState.currentAyahKey]);
+  const [activeAyahKey, setActiveAyahKey] = useState<string | null>(rawActiveAyahKey);
+  const lastAyahRef = useRef<{ key: string | null; pos: number }>({ key: null, pos: -1 });
+  const allowBackwardUntilRef = useRef(0);
+
+  useEffect(() => {
+    const raw = rawActiveAyahKey;
+    const pos = pState.positionMillis;
+    const last = lastAyahRef.current;
+    const accept = (key: string | null) => {
+      lastAyahRef.current = { key, pos };
+      setActiveAyahKey(key);
+    };
+    if (!raw) return;
+    if (!last.key) {
+      accept(raw);
+      return;
+    }
+    const parse = (k: string) => {
+      const [s, a] = k.split(':').map((n) => parseInt(n, 10));
+      return { s: s || 0, a: a || 0 };
+    };
+    const r = parse(raw);
+    const l = parse(last.key);
+    const isBackward = r.s < l.s || (r.s === l.s && r.a < l.a);
+    const posJumpedBack = pos < last.pos - 2000;
+    const manualBackAllowed = Date.now() < allowBackwardUntilRef.current;
+    if (isBackward && !posJumpedBack && !manualBackAllowed) return;
+    if (raw !== last.key || posJumpedBack || manualBackAllowed) accept(raw);
+  }, [rawActiveAyahKey, pState.positionMillis]);
+  useEffect(() => {
+    if (!store.autoScroll || store.viewMode !== 'page' || !activeAyahKey) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const page = await fetchVersePageNumber(activeAyahKey, store.arabicScript);
+        if (cancelled || !page) return;
+        const next = Math.max(1, Math.min(maxPage, page));
+        const s = useAppStore.getState();
+        if (s.currentPage === next) return;
+        beginProgrammaticPageScroll();
+        s.setCurrentPage(next);
+        pagerRef.current?.scrollToOffset({ offset: getPageOffset(next), animated: true });
+      } catch {
+        // ignore follow failure
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeAyahKey, store.autoScroll, store.viewMode, store.arabicScript, maxPage, beginProgrammaticPageScroll, getPageOffset]);
+
 
   useEffect(() => {
     if (!store.autoScroll || store.viewMode !== 'translation' || !activeAyahKey) return;
     const index = ayahs.findIndex((a) => a.verse_key === activeAyahKey);
-    if (index < 0) return;
-    listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 });
-  }, [activeAyahKey, store.autoScroll, store.viewMode, ayahs]);
+    if (index >= 0) {
+      listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 });
+      return;
+    }
+    const { surah } = ayahKeyToParts(activeAyahKey);
+    if (ayahs.some((a) => ayahKeyToParts(a.verse_key).surah === surah)) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load next surah when playback crosses surah boundary
+    void appendSurah(surah);
+  }, [activeAyahKey, store.autoScroll, store.viewMode, ayahs, appendSurah]);
 
   useEffect(() => {
     if (store.viewMode !== 'translation' || !store.selectedAyahKey) return;
@@ -281,8 +410,30 @@ export function ReaderScreen() {
     closeAyahMenu();
   };
 
-  const currentSurahName = chapters.find((c) => c.id === store.currentSurah)?.name_simple || `Surah ${store.currentSurah}`;
-  const pageLabel = `Page ${store.currentPage} / ${maxPage}`;
+  const switchToPage = useCallback(async () => {
+    const s = useAppStore.getState();
+    const key = audioPlayer.getCurrentAyahKeyByPosition(audioPlayer.getState().positionMillis)
+      || audioPlayer.getState().currentAyahKey
+      || s.selectedAyahKey
+      || `${s.currentSurah}:1`;
+    s.setViewMode('page');
+    try {
+      const page = await fetchVersePageNumber(key, s.arabicScript);
+      if (page) s.setCurrentPage(page);
+    } catch {}
+  }, []);
+
+  const switchToTranslation = useCallback(() => {
+    const s = useAppStore.getState();
+    const key = audioPlayer.getCurrentAyahKeyByPosition(audioPlayer.getState().positionMillis)
+      || audioPlayer.getState().currentAyahKey
+      || s.selectedAyahKey
+      || `${s.currentSurah}:1`;
+    const { surah } = ayahKeyToParts(key);
+    s.setCurrentSurah(surah);
+    s.setSelectedAyahKey(key);
+    s.setViewMode('translation');
+  }, []);
 
   const header = (
     <View style={styles.header}>
@@ -290,60 +441,28 @@ export function ReaderScreen() {
         <Text style={styles.title}>Al Falah</Text>
         <View style={styles.modeToggle}>
           <Pressable
-            onPress={() => store.setViewMode('page')}
+            onPress={() => { void switchToPage(); }}
             style={[styles.modeBtn, store.viewMode === 'page' && styles.modeBtnActive]}
+            accessibilityLabel="Page view"
           >
-            <Text style={[styles.modeText, store.viewMode === 'page' && styles.modeTextActive]}>Page</Text>
+            <Ionicons
+              name={store.viewMode === 'page' ? 'book' : 'book-outline'}
+              size={18}
+              color={store.viewMode === 'page' ? theme.colours.text : theme.colours.textMuted}
+            />
           </Pressable>
           <Pressable
-            onPress={() => store.setViewMode('translation')}
+            onPress={switchToTranslation}
             style={[styles.modeBtn, store.viewMode === 'translation' && styles.modeBtnActive]}
+            accessibilityLabel="Translation view"
           >
-            <Text style={[styles.modeText, store.viewMode === 'translation' && styles.modeTextActive]}>Translation</Text>
+            <Ionicons
+              name={store.viewMode === 'translation' ? 'document-text' : 'document-text-outline'}
+              size={18}
+              color={store.viewMode === 'translation' ? theme.colours.text : theme.colours.textMuted}
+            />
           </Pressable>
         </View>
-      </View>
-
-      <View style={styles.selectorRow}>
-        {store.viewMode === 'page' ? (
-          <>
-            <Pressable
-              style={styles.navBtn}
-              onPress={() => goToPage(store.currentPage - 1)}
-            >
-              <Text style={styles.navBtnText}>Prev</Text>
-            </Pressable>
-            <Text style={styles.selectorLabel}>{pageLabel}</Text>
-            <Pressable
-              style={styles.navBtn}
-              onPress={() => goToPage(store.currentPage + 1)}
-            >
-              <Text style={styles.navBtnText}>Next</Text>
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <Pressable
-              style={styles.navBtn}
-              onPress={() => store.setCurrentSurah(Math.max(1, store.currentSurah - 1))}
-            >
-              <Text style={styles.navBtnText}>Prev</Text>
-            </Pressable>
-            <Text style={styles.selectorLabel}>{currentSurahName}</Text>
-            <Pressable
-              style={styles.navBtn}
-              onPress={() => store.setCurrentSurah(Math.min(114, store.currentSurah + 1))}
-            >
-              <Text style={styles.navBtnText}>Next</Text>
-            </Pressable>
-          </>
-        )}
-      </View>
-
-      <View style={styles.selectorRow}>
-        <Text style={styles.metaLabel} numberOfLines={1}>
-          Reciter: {reciters.find((r) => r.id === store.selectedReciterId)?.name || 'Select in Reciters tab'}
-        </Text>
       </View>
     </View>
   );
@@ -351,13 +470,11 @@ export function ReaderScreen() {
   const renderAyah = ({ item }: { item: Ayah }) => (
     <AyahRow
       ayah={item}
-      selected={store.selectedAyahKey === item.verse_key}
       active={activeAyahKey === item.verse_key}
       showTranslation={store.viewMode === 'translation'}
       script={store.arabicScript}
       fontSizeArabic={store.fontSizeArabic}
       fontSizeTranslation={store.fontSizeTranslation}
-      onPress={() => store.setSelectedAyahKey(item.verse_key)}
       onLongPress={() => openAyahMenu(item, ayahs)}
     />
   );
@@ -367,16 +484,15 @@ export function ReaderScreen() {
       pageNumber: item,
       chapters,
       bismillahText,
-      selectedAyahKey: store.selectedAyahKey,
+      selectedAyahKey: null,
       activeAyahKey,
       fontSize: store.fontSizeArabic,
-      width: Math.max(200, width - 8),
-      onSelectAyah: (key: string) => store.setSelectedAyahKey(key),
+      width: pageWidth,
       onLongPressAyah: (ayah: Ayah, source: Ayah[]) => openAyahMenu(ayah, source),
     };
 
     return (
-      <View style={[styles.pageItem, { width, height: pageHeight }]}>
+      <View style={[styles.pageItem, { width, height: getPageHeight(item) }]}>
         {store.arabicScript === 'indopak' ? (
           <IndoPakMushafPage {...pageProps} />
         ) : (
@@ -387,8 +503,11 @@ export function ReaderScreen() {
   };
 
   const getItemLayout = useCallback(
-    (_: unknown, index: number) => ({ length: pageHeight, offset: pageHeight * index, index }),
-    [pageHeight]
+    (_: unknown, index: number) => {
+      const page = index + 1;
+      return { length: getPageHeight(page), offset: getPageOffset(page), index };
+    },
+    [getPageHeight, getPageOffset]
   );
 
   return (
@@ -405,7 +524,7 @@ export function ReaderScreen() {
           <View style={styles.center}>
             <Text style={styles.muted}>No ayahs loaded.</Text>
             <Text style={styles.mutedSmall}>Check connection or QF API credentials.</Text>
-            <Pressable style={styles.retryBtn} onPress={loadAyahs}><Text style={styles.retryText}>Retry</Text></Pressable>
+            <Pressable style={styles.retryBtn} onPress={() => { void appendSurah(useAppStore.getState().currentSurah); }}><Text style={styles.retryText}>Retry</Text></Pressable>
           </View>
         ) : (
           <FlatList
@@ -415,6 +534,13 @@ export function ReaderScreen() {
             keyExtractor={(item) => String(item.id || item.verse_key)}
             renderItem={renderAyah}
             contentContainerStyle={styles.listContent}
+            onEndReached={loadMoreAyahs}
+            onEndReachedThreshold={0.6}
+            onScroll={({ nativeEvent }) => {
+              if (nativeEvent.contentOffset.y < 120) void loadPrevAyahs();
+            }}
+            scrollEventThrottle={16}
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
             onScrollToIndexFailed={() => {}}
           />
         )
@@ -433,23 +559,39 @@ export function ReaderScreen() {
           onScrollEndDrag={handlePageScrollEnd}
           initialNumToRender={2}
           maxToRenderPerBatch={2}
-          windowSize={2}
+          windowSize={3}
+          decelerationRate="normal"
           onScrollToIndexFailed={() => {}}
         />
       )}
 
       <PlayerBar
         visible={pState.isLoaded}
-        title={activeAyahKey ? `Ayah ${activeAyahKey}` : 'Player'}
-        subtitle={pState.isStreaming ? 'Streaming audio' : (reciters.find((r) => r.id === pState.reciterId)?.name || 'Downloaded audio')}
+        title={reciters.find((r) => r.id === pState.reciterId)?.name || reciters.find((r) => r.id === store.selectedReciterId)?.name || 'Select a reciter'}
+        subtitle={activeAyahKey ? `Ayah ${activeAyahKey}` : (pState.isStreaming ? 'Streaming audio' : 'Ready')}
         isPlaying={pState.isPlaying}
-        positionMillis={pState.positionMillis}
-        durationMillis={pState.durationMillis}
         onToggle={() => audioPlayer.toggle()}
-        onPrev={() => audioPlayer.prev()}
+        onPrev={() => { allowBackwardUntilRef.current = Date.now() + 4000; void audioPlayer.prev(); }}
         onNext={() => audioPlayer.next()}
-        onSeek={(ms) => audioPlayer.seekToMillis(ms)}
       />
+
+      <Modal visible={!!menuAyah} transparent animationType="fade" onRequestClose={closeAyahMenu}>
+        <Pressable style={styles.menuBackdrop} onPress={closeAyahMenu}>
+          <Pressable style={styles.menuCard} onPress={() => {}}>
+            <Text style={styles.menuTitle}>Ayah {menuAyah?.ayah.verse_key}</Text>
+            <Text style={styles.menuSubtitle}>Choose an action</Text>
+            <Pressable style={styles.menuItem} onPress={() => { void handleMenuPlay(); }}>
+              <Text style={styles.menuItemText}>Play</Text>
+            </Pressable>
+            <Pressable style={styles.menuItem} onPress={handleMenuViewTranslation}>
+              <Text style={styles.menuItemText}>View translation</Text>
+            </Pressable>
+            <Pressable style={[styles.menuItem, styles.menuCancel]} onPress={closeAyahMenu}>
+              <Text style={styles.menuCancelText}>Cancel</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </Screen>
   );
 }
@@ -465,29 +607,48 @@ const styles = StyleSheet.create({
   },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { color: theme.colours.text, fontSize: 22, fontWeight: '700' },
-  modeToggle: { flexDirection: 'row', backgroundColor: theme.colours.surface, borderRadius: theme.radius.md, padding: 2 },
-  modeBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: theme.radius.sm },
+  modeToggle: { flexDirection: 'row', backgroundColor: theme.colours.surface, borderRadius: theme.radius.md, padding: 2, gap: 2 },
+  modeBtn: { width: 38, height: 34, borderRadius: theme.radius.sm, alignItems: 'center', justifyContent: 'center' },
   modeBtnActive: { backgroundColor: theme.colours.primaryMuted },
-  modeText: { color: theme.colours.textMuted, fontSize: 13 },
-  modeTextActive: { color: theme.colours.text, fontWeight: '600' },
-  selectorRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
-  selectorLabel: { color: theme.colours.text, fontSize: 14, fontWeight: '500' },
-  navBtn: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: theme.colours.surface, borderRadius: theme.radius.sm },
-  navBtnText: { color: theme.colours.primary, fontSize: 13 },
-  metaLabel: { color: theme.colours.textMuted, fontSize: 12, flex: 1 },
+  metaLabel: { color: theme.colours.textMuted, fontSize: 12, marginTop: 8 },
   pager: { flex: 1 },
-  pagerContent: { alignItems: 'stretch' },
+  pagerContent: { alignItems: 'stretch', paddingBottom: 100 },
   pageItem: {
     paddingHorizontal: 4,
-    paddingVertical: 8,
+    paddingVertical: 6,
     justifyContent: 'flex-start',
-    alignItems: 'center',
+    alignItems: 'stretch',
   },
-  listContent: { paddingBottom: 20 },
+  listContent: { paddingBottom: 100 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   muted: { color: theme.colours.textMuted, marginTop: 10, textAlign: 'center' },
   mutedSmall: { color: theme.colours.textMuted, marginTop: 6, fontSize: 12, textAlign: 'center' },
   error: { color: theme.colours.danger, paddingHorizontal: 16, paddingVertical: 8, fontSize: 12 },
   retryBtn: { marginTop: 12, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: theme.colours.primaryMuted, borderRadius: theme.radius.sm },
   retryText: { color: theme.colours.text },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  menuCard: {
+    backgroundColor: theme.colours.surface,
+    borderTopLeftRadius: theme.radius.lg,
+    borderTopRightRadius: theme.radius.lg,
+    borderWidth: 1,
+    borderColor: theme.colours.border,
+    padding: 16,
+    gap: 10,
+  },
+  menuTitle: { color: theme.colours.text, fontSize: 18, fontWeight: '700' },
+  menuSubtitle: { color: theme.colours.textMuted, fontSize: 13, marginBottom: 4 },
+  menuItem: {
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colours.surfaceAlt,
+  },
+  menuItemText: { color: theme.colours.text, fontSize: 15, fontWeight: '500' },
+  menuCancel: { backgroundColor: 'transparent', alignItems: 'center' },
+  menuCancelText: { color: theme.colours.textMuted, fontSize: 14 },
 });

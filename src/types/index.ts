@@ -48,6 +48,7 @@ export interface Reciter {
   name: string;
   style?: string;
   arabicName?: string;
+  imageUrl?: string | null;
   source: 'qul';
 }
 

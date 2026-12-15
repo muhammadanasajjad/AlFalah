@@ -142,9 +142,13 @@ export async function fetchVersesByChapter(
   const data = await qfGet<{ verses: Ayah[] }>(`/verses/by_chapter/${chapterNumber}`, {
     words: 'true',
     translations: translationId,
+    ...(script === 'madani' ? { mushaf: 1 } : {}),
     fields: `${textField},chapter_id,page_number`,
     per_page: 300,
-    word_fields: `${textField},char_type_name,line_number`,
+    word_fields:
+      script === 'madani'
+        ? `${textField},code_v2,text_qpc_hafs,char_type_name,line_number,page_number,verse_key`
+        : `${textField},char_type_name,line_number,page_number,verse_key`,
   });
   return data.verses || [];
 }
@@ -183,6 +187,17 @@ export async function fetchBismillahText(script: ArabicScript = 'madani'): Promi
     .filter(Boolean)
     .join(' ');
 }
+
+export async function fetchVersePageNumber(verseKey: string, script: ArabicScript = 'madani'): Promise<number | null> {
+  const mushaf = script === 'indopak' ? 6 : 1;
+  const data = await qfGet<{ verse: Ayah }>(`/verses/by_key/${verseKey}`, {
+    fields: 'page_number,chapter_id,verse_key',
+    mushaf,
+  });
+  const page = Number((data.verse as any)?.page_number);
+  return Number.isFinite(page) && page > 0 ? page : null;
+}
+
 
 export async function fetchTranslations(): Promise<TranslationResource[]> {
   const data = await qfGet<{ translations: TranslationResource[] }>('/resources/translations', {

@@ -57,7 +57,7 @@ export const cacheKeys = {
   page: (page: number, translationId: number, script: ArabicScript = 'madani') =>
     `page_${page}_t${translationId}_${script}`,
   chapter: (surah: number, translationId: number, script: ArabicScript = 'madani') =>
-    `chapter_${surah}_t${translationId}_${script}`,
+    `chapter_${surah}_t${translationId}_${script}_v2`,
   qcfPage: (page: number) => `qcf_v2_page_${page}`,
   indopakPage: (page: number) => `indopak_15_line_page_${page}`,
   bismillah: (script: ArabicScript = 'madani') =>

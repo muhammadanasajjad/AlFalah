@@ -58,7 +58,16 @@ class AudioPlayerService {
     const match = this.timestamps.find(
       (t) => posMillis >= t.timestampFrom && posMillis < t.timestampTo
     );
-    return match?.verseKey ?? this.queue[this.queueIndex]?.verse_key ?? null;
+    if (match?.verseKey) return match.verseKey;
+    // Position may fall in a gap between timestamps; keep last known queue position only.
+    const current = this.queue[this.queueIndex]?.verse_key;
+    if (current) {
+      const currentTs = this.timestamps.find((t) => t.verseKey === current);
+      if (currentTs && posMillis >= currentTs.timestampFrom && posMillis < currentTs.timestampTo) {
+        return current;
+      }
+    }
+    return null;
   }
 
   async configure() {
@@ -86,6 +95,7 @@ class AudioPlayerService {
     this.statusSubscription = null;
     this.status = null;
     this.isStreaming = false;
+    this.finishHandled = false;
   }
 
   private async waitForPlayerLoad(player: AudioPlayer, timeoutMs = 10000): Promise<boolean> {
@@ -164,35 +174,83 @@ class AudioPlayerService {
       }
       return;
     }
-    this.finishHandled = false;
+    if (!status.didJustFinish) this.finishHandled = false;
     this.emit();
   };
 
+  private getTimestampKeys(): string[] {
+    return this.timestamps
+      .map((t) => t.verseKey)
+      .filter(Boolean)
+      .sort((a, b) => {
+        const pa = ayahKeyToParts(a);
+        const pb = ayahKeyToParts(b);
+        return pa.surah !== pb.surah ? pa.surah - pb.surah : pa.ayah - pb.ayah;
+      });
+  }
+
+  private syncQueueIndexByKey(verseKey: string) {
+    const idx = this.queue.findIndex((a) => a.verse_key === verseKey);
+    if (idx >= 0) this.queueIndex = idx;
+  }
+
+  private async playVerseKey(verseKey: string): Promise<boolean> {
+    const ok = await this.seekToAyah(verseKey);
+    if (!ok) return false;
+    this.syncQueueIndexByKey(verseKey);
+    await this.play();
+    return true;
+  }
+
+  private async moveToNextSurah(): Promise<boolean> {
+    if (!this.reciterId || !this.surahId) return false;
+    const nextSurah = this.surahId >= 114 ? 1 : this.surahId + 1;
+    const firstKey = `${nextSurah}:1`;
+    const loaded = await this.loadSurah(this.reciterId, nextSurah);
+    if (!loaded) return false;
+    this.queue = [];
+    this.queueIndex = 0;
+    return this.playVerseKey(firstKey);
+  }
+
   private async handleFinish() {
-    if (this.repeat === 'ayah') {
-      await this.seekToCurrentAyah();
-      this.finishHandled = true;
-      this.play();
-      return;
-    }
-    if (this.autoAdvance && this.queueIndex < this.queue.length - 1) {
-      this.queueIndex += 1;
-      const nextKey = this.queue[this.queueIndex].verse_key;
-      const ok = await this.seekToAyah(nextKey);
-      if (ok) {
-        this.finishHandled = true;
-        this.play();
+    try {
+      if (this.repeat === 'ayah') {
+        await this.seekToCurrentAyah();
+        await this.play();
         return;
       }
+
+      const currentKey = this.queue[this.queueIndex]?.verse_key ?? null;
+      const keys = this.getTimestampKeys();
+      if (currentKey && keys.length) {
+        const idx = keys.indexOf(currentKey);
+        const nextKey = idx >= 0 ? keys[idx + 1] : null;
+        if (nextKey) {
+          const ok = await this.playVerseKey(nextKey);
+          if (ok) return;
+        }
+        const moved = await this.moveToNextSurah();
+        if (moved) return;
+      } else if (this.autoAdvance && this.queue.length > 0) {
+        if (this.queueIndex < this.queue.length - 1) {
+          this.queueIndex += 1;
+          const ok = await this.playVerseKey(this.queue[this.queueIndex].verse_key);
+          if (ok) return;
+        }
+        const moved = await this.moveToNextSurah();
+        if (moved) return;
+      } else {
+        const moved = await this.moveToNextSurah();
+        if (moved) return;
+      }
+
+      this.finishHandled = false;
+      this.emit();
+    } catch {
+      this.finishHandled = false;
+      this.emit();
     }
-    if (this.repeat === 'surah' && this.queue.length > 0) {
-      this.queueIndex = 0;
-      await this.seekToAyah(this.queue[0].verse_key);
-      this.finishHandled = true;
-      this.play();
-      return;
-    }
-    this.emit();
   }
 
   setQueue(ayahs: Ayah[]) {
@@ -206,17 +264,19 @@ class AudioPlayerService {
   async playAyah(reciterId: number, ayah: Ayah, queue: Ayah[], repeat: 'off' | 'ayah' | 'surah') {
     await this.configure();
     const { surah } = ayahKeyToParts(ayah.verse_key);
-    const loaded = await this.loadSurah(reciterId, surah);
-    if (!loaded) throw new Error('AUDIO_UNAVAILABLE');
-    this.repeat = repeat;
+    // "Off" means no manual repeat mode; playback should continue naturally.
+    this.repeat = repeat === 'ayah' ? 'ayah' : 'off';
     this.queue = queue;
     this.queueIndex = Math.max(0, queue.findIndex((a) => a.verse_key === ayah.verse_key));
+    const loaded = await this.loadSurah(reciterId, surah);
+    if (!loaded) throw new Error('AUDIO_UNAVAILABLE');
     await this.seekToAyah(ayah.verse_key);
     await this.play();
   }
 
   async play() {
     if (!this.player) return;
+    this.finishHandled = false;
     this.player.play();
     this.emit();
   }
@@ -256,8 +316,9 @@ class AudioPlayerService {
       this.emit();
       return true;
     }
+    // No timestamp mapping for this ayah; keep position unchanged but report miss.
     this.emit();
-    return true;
+    return false;
   }
 
   async seekToCurrentAyah() {

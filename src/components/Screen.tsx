@@ -5,9 +5,9 @@ import { theme } from '../theme';
 
 export function Screen({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
   return (
-    <SafeAreaView style={[styles.root, style]}>
+    <SafeAreaView style={[styles.root, style]} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" />
-      <View style={[styles.inner, style]}>{children}</View>
+      <View style={styles.inner}>{children}</View>
     </SafeAreaView>
   );
 }
