@@ -330,7 +330,6 @@ export function ReaderScreen() {
     const isBackward = r.s < l.s || (r.s === l.s && r.a < l.a);
     const posJumpedBack = pos < last.pos - 2000;
     const manualBackAllowed = Date.now() < allowBackwardUntilRef.current;
-    if (isBackward && !posJumpedBack && !manualBackAllowed) return;
     if (raw !== last.key || posJumpedBack || manualBackAllowed) accept(raw);
   }, [rawActiveAyahKey, pState.positionMillis]);
   useEffect(() => {
@@ -578,7 +577,7 @@ export function ReaderScreen() {
         onToggle={() => audioPlayer.toggle()}
         onPrev={() => { allowBackwardUntilRef.current = Date.now() + 4000; void audioPlayer.prev(); }}
         onNext={() => audioPlayer.next()}
-        onStop={() => audioPlayer.stop()}
+        onStop={() => { audioPlayer.pause(); audioPlayer.stop(); setActiveAyahKey(null); }}
       />
 
       <Modal visible={!!menuAyah} transparent animationType="fade" onRequestClose={closeAyahMenu}>
