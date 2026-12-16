@@ -148,6 +148,14 @@ export function SettingsScreen() {
             Quran fonts provided by Quran Foundation. Page mode uses QCF V2 for Madani and compatible IndoPak Nastaleeq for IndoPak.
           </Text>
         </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Reciters</Text>
+          <Text style={styles.label}>Selected Reciter ID: {store.selectedReciterId}</Text>
+          <Pressable style={styles.btn} onPress={() => alert('Reciters management coming soon!')}>
+            <Text style={styles.btnText}>Manage reciters</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </Screen>
   );
@@ -169,6 +177,16 @@ const styles = StyleSheet.create({
   segmentText: { color: theme.colours.textMuted, fontSize: 12, fontWeight: '600' },
   segmentTextActive: { color: theme.colours.text },
   hint: { color: theme.colours.textMuted, fontSize: 12, marginBottom: 8 },
+  btn: {
+    backgroundColor: theme.colours.primaryMuted,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: theme.radius.sm,
+  },
+  btnText: {
+    color: theme.colours.text,
+    fontSize: 12,
+  },
   translationItem: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colours.border },
   translationItemActive: { backgroundColor: theme.colours.surfaceAlt, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: theme.radius.sm },
   translationName: { color: theme.colours.text, fontSize: 14 },

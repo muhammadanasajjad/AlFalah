@@ -13,7 +13,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons'; // eslint-disable-line import/no-unresolved
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchReciters } from '../api/qul';
 import {
@@ -316,6 +316,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
     includeFontPadding: false,
+    lineHeight: 28,
   },
   cardTitle: {
     color: theme.colours.text,

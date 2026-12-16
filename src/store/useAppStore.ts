@@ -43,7 +43,7 @@ export const useAppStore = create<AppState>()(
       currentPage: 1,
       currentSurah: 1,
       selectedAyahKey: null,
-      selectedReciterId: null,
+      selectedReciterId: 7,
       selectedTranslationId: 85,
       arabicScript: 'madani',
       fontSizeArabic: 28,
