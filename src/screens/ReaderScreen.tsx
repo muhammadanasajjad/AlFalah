@@ -17,12 +17,14 @@ import { PlayerBar } from '../components/PlayerBar';
 import { IndoPakMushafPage } from '../components/IndoPakMushafPage';
 import { QcfMushafPage } from '../components/QcfMushafPage';
 import { Screen } from '../components/Screen';
+import { TopBar } from '../components/TopBar';
 import { fetchBismillahText, fetchChapters, fetchVersePageNumber, fetchVersesByChapter } from '../api/quranFoundation';
 import { fetchReciters } from '../api/qul';
 import { cacheKeys, getCached, setCached } from '../services/cache';
 import { audioPlayer } from '../services/audioPlayer';
 import { isAudioSupported, WEB_AUDIO_MESSAGE } from '../services/downloadService';
 import { preloadQcfPageFonts } from '../services/qcfFonts';
+import { getReciterImageSource } from '../services/reciterImages';
 import { useAppStore } from '../store/useAppStore';
 import { theme } from '../theme';
 import { Ayah, Reciter, Surah } from '../types';
@@ -133,13 +135,13 @@ export function ReaderScreen() {
       try {
         const list = await fetchReciters();
         setReciters(list);
-        if (!store.selectedReciterId && list.length) {
-          store.setSelectedReciterId(list[0].id);
+        const state = useAppStore.getState();
+        if (!state.selectedReciterId && state.hasCompletedSetup && list.length) {
+          state.setSelectedReciterId(list[0].id);
         }
       } catch {
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -294,6 +296,8 @@ export function ReaderScreen() {
 
 
   const pState = audioPlayer.getState();
+  const playerReciter = reciters.find((r) => r.id === pState.reciterId)
+    || reciters.find((r) => r.id === store.selectedReciterId);
   const rawActiveAyahKey = useMemo(() => {
     if (pState.isLoaded) {
       return audioPlayer.getCurrentAyahKeyByPosition(pState.positionMillis) ?? pState.currentAyahKey;
@@ -436,9 +440,9 @@ export function ReaderScreen() {
   }, []);
 
   const header = (
-    <View style={styles.header}>
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>Al Falah</Text>
+    <TopBar
+      title="Al Falah"
+      right={
         <View style={styles.modeToggle}>
           <Pressable
             onPress={() => { void switchToPage(); }}
@@ -463,8 +467,8 @@ export function ReaderScreen() {
             />
           </Pressable>
         </View>
-      </View>
-    </View>
+      }
+    />
   );
 
   const renderAyah = ({ item }: { item: Ayah }) => (
@@ -567,12 +571,14 @@ export function ReaderScreen() {
 
       <PlayerBar
         visible={pState.isLoaded}
-        title={reciters.find((r) => r.id === pState.reciterId)?.name || reciters.find((r) => r.id === store.selectedReciterId)?.name || 'Select a reciter'}
+        title={playerReciter?.displayName ?? playerReciter?.name ?? 'Select a reciter'}
         subtitle={activeAyahKey ? `Ayah ${activeAyahKey}` : (pState.isStreaming ? 'Streaming audio' : 'Ready')}
+        imageSource={playerReciter ? getReciterImageSource(playerReciter.id, playerReciter.name) : null}
         isPlaying={pState.isPlaying}
         onToggle={() => audioPlayer.toggle()}
         onPrev={() => { allowBackwardUntilRef.current = Date.now() + 4000; void audioPlayer.prev(); }}
         onNext={() => audioPlayer.next()}
+        onStop={() => audioPlayer.stop()}
       />
 
       <Modal visible={!!menuAyah} transparent animationType="fade" onRequestClose={closeAyahMenu}>
@@ -597,18 +603,8 @@ export function ReaderScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colours.border,
-    backgroundColor: theme.colours.background,
-  },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { color: theme.colours.text, fontSize: 22, fontWeight: '700' },
-  modeToggle: { flexDirection: 'row', backgroundColor: theme.colours.surface, borderRadius: theme.radius.md, padding: 2, gap: 2 },
-  modeBtn: { width: 38, height: 34, borderRadius: theme.radius.sm, alignItems: 'center', justifyContent: 'center' },
+  modeToggle: { flexDirection: 'row', backgroundColor: theme.colours.surface, borderRadius: 999, padding: 3, gap: 2 },
+  modeBtn: { width: 38, height: 34, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   modeBtnActive: { backgroundColor: theme.colours.primaryMuted },
   metaLabel: { color: theme.colours.textMuted, fontSize: 12, marginTop: 8 },
   pager: { flex: 1 },

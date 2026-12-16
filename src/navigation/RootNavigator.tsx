@@ -33,7 +33,7 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
 
 export function RootNavigator() {
   const insets = useSafeAreaInsets();
-  const bottom = Math.max(insets.bottom, 8);
+  const bottom = Math.max(insets.bottom, 8) + 6;
 
   return (
     <NavigationContainer theme={navTheme}>

@@ -220,30 +220,16 @@ class AudioPlayerService {
         await this.play();
         return;
       }
-
-      const currentKey = this.queue[this.queueIndex]?.verse_key ?? null;
-      const keys = this.getTimestampKeys();
-      if (currentKey && keys.length) {
-        const idx = keys.indexOf(currentKey);
-        const nextKey = idx >= 0 ? keys[idx + 1] : null;
-        if (nextKey) {
-          const ok = await this.playVerseKey(nextKey);
-          if (ok) return;
-        }
-        const moved = await this.moveToNextSurah();
-        if (moved) return;
-      } else if (this.autoAdvance && this.queue.length > 0) {
-        if (this.queueIndex < this.queue.length - 1) {
-          this.queueIndex += 1;
-          const ok = await this.playVerseKey(this.queue[this.queueIndex].verse_key);
-          if (ok) return;
-        }
-        const moved = await this.moveToNextSurah();
-        if (moved) return;
-      } else {
-        const moved = await this.moveToNextSurah();
-        if (moved) return;
+      if (this.repeat === 'surah') {
+        const firstKey = this.getTimestampKeys()[0] || (this.surahId ? `${this.surahId}:1` : null);
+        if (firstKey) await this.playVerseKey(firstKey);
+        return;
       }
+
+      // The audio for one surah has reached its end. Continue with the next
+      // surah instead of seeking backwards to a later ayah in the same surah.
+      const moved = await this.moveToNextSurah();
+      if (moved) return;
 
       this.finishHandled = false;
       this.emit();
@@ -264,8 +250,7 @@ class AudioPlayerService {
   async playAyah(reciterId: number, ayah: Ayah, queue: Ayah[], repeat: 'off' | 'ayah' | 'surah') {
     await this.configure();
     const { surah } = ayahKeyToParts(ayah.verse_key);
-    // "Off" means no manual repeat mode; playback should continue naturally.
-    this.repeat = repeat === 'ayah' ? 'ayah' : 'off';
+    this.repeat = repeat;
     this.queue = queue;
     this.queueIndex = Math.max(0, queue.findIndex((a) => a.verse_key === ayah.verse_key));
     const loaded = await this.loadSurah(reciterId, surah);

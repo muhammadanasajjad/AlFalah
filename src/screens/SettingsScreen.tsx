@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Screen } from '../components/Screen';
+import { TopBar } from '../components/TopBar';
 import { theme } from '../theme';
 import { useAppStore } from '../store/useAppStore';
 import { fetchTranslations } from '../api/quranFoundation';
@@ -47,9 +48,8 @@ export function SettingsScreen() {
 
   return (
     <Screen>
+      <TopBar title="Settings" />
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Settings</Text>
-
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Reading</Text>
           <Text style={styles.label}>Arabic script</Text>
@@ -155,7 +155,6 @@ export function SettingsScreen() {
 
 const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 40 },
-  title: { color: theme.colours.text, fontSize: 22, fontWeight: '700', marginBottom: 16 },
   section: { backgroundColor: theme.colours.surface, borderRadius: theme.radius.md, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: theme.colours.border },
   sectionTitle: { color: theme.colours.primary, fontSize: 14, fontWeight: '700', marginBottom: 12 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colours.border },

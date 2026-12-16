@@ -17,6 +17,7 @@ interface AppState {
   keepAwake: boolean;
   repeat: 'off' | 'ayah' | 'surah';
   downloadManifest: DownloadManifest;
+  hasCompletedSetup: boolean;
 
   setViewMode: (v: ViewMode) => void;
   setCurrentPage: (p: number) => void;
@@ -32,6 +33,7 @@ interface AppState {
   setRepeat: (v: 'off' | 'ayah' | 'surah') => void;
   setDownloadItem: (key: string, value: DownloadManifest['items'][string]) => void;
   removeDownloadItem: (key: string) => void;
+  setHasCompletedSetup: (v: boolean) => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -50,6 +52,7 @@ export const useAppStore = create<AppState>()(
       keepAwake: true,
       repeat: 'off',
       downloadManifest: { items: {} },
+      hasCompletedSetup: false,
 
       setViewMode: (viewMode) => set({ viewMode }),
       setCurrentPage: (currentPage) => set({ currentPage }),
@@ -71,10 +74,11 @@ export const useAppStore = create<AppState>()(
           delete next[key];
           return { downloadManifest: { items: next } };
         }),
+      setHasCompletedSetup: (hasCompletedSetup) => set({ hasCompletedSetup }),
     }),
     {
       name: 'al-falah-store',
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => AsyncStorage),
       migrate: (persistedState) => {
         const state = (persistedState || {}) as Partial<AppState>;
@@ -83,6 +87,8 @@ export const useAppStore = create<AppState>()(
           selectedTranslationId:
             state.selectedTranslationId === 131 ? 85 : state.selectedTranslationId ?? 85,
           arabicScript: state.arabicScript ?? 'madani',
+          hasCompletedSetup:
+            state.hasCompletedSetup ?? Boolean(state.selectedReciterId),
         } as AppState;
       },
       partialize: (s) => ({
@@ -98,6 +104,7 @@ export const useAppStore = create<AppState>()(
         keepAwake: s.keepAwake,
         repeat: s.repeat,
         downloadManifest: s.downloadManifest,
+        hasCompletedSetup: s.hasCompletedSetup,
       }),
     }
   )

@@ -46,9 +46,9 @@ export interface Ayah {
 export interface Reciter {
   id: number;
   name: string;
+  displayName?: string;
   style?: string;
   arabicName?: string;
-  imageUrl?: string | null;
   source: 'qul';
 }
 

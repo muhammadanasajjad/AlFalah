@@ -1,6 +1,7 @@
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
+import { FirstLaunchSetup } from './src/components/FirstLaunchSetup';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { theme } from './src/theme';
 
@@ -16,6 +17,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <RootNavigator />
+      <FirstLaunchSetup />
     </SafeAreaProvider>
   );
 }

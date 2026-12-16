@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ReciterAvatar } from '../components/ReciterAvatar';
 import { Screen } from '../components/Screen';
+import { TopBar } from '../components/TopBar';
 import { theme } from '../theme';
 import { fetchReciters } from '../api/qul';
 import { Reciter } from '../types';
@@ -13,6 +15,7 @@ import {
   manifestKey,
   WEB_AUDIO_MESSAGE,
 } from '../services/downloadService';
+import { getReciterImageSource } from '../services/reciterImages';
 import { TOTAL_SURAHS } from '../utils/quran';
 
 export function RecitersScreen() {
@@ -29,7 +32,9 @@ export function RecitersScreen() {
       const list = await fetchReciters();
       setReciters(list);
       const state = useAppStore.getState();
-      if (!state.selectedReciterId && list.length) state.setSelectedReciterId(list[0].id);
+      if (!state.selectedReciterId && state.hasCompletedSetup && list.length) {
+        state.setSelectedReciterId(list[0].id);
+      }
     } catch (e: any) {
       setError(e?.message || 'Failed to load reciters from QUL.');
     } finally {
@@ -99,20 +104,16 @@ export function RecitersScreen() {
     const count = downloadedCount(item.id);
     const currentStatus = downloadStatus(item.id, store.currentSurah);
     const currentProgress = downloadProgress(item.id, store.currentSurah);
-    const initials = item.name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || 'R';
     return (
       <View style={[styles.card, selected && styles.cardSelected]}>
         <Pressable onPress={() => { store.setSelectedReciterId(item.id); setExpanded(isOpen ? null : item.id); }}>
           <View style={styles.cardHeader}>
-            {item.imageUrl ? (
-              <Image source={{ uri: item.imageUrl }} style={styles.avatar} />
-            ) : (
-              <View style={styles.avatarFallback}>
-                <Text style={styles.avatarFallbackText}>{initials}</Text>
-              </View>
-            )}
+            <ReciterAvatar
+              name={item.displayName ?? item.name}
+              source={getReciterImageSource(item.id, item.name)}
+            />
             <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{item.name}</Text>
+              <Text style={styles.name}>{item.displayName ?? item.name}</Text>
               <Text style={styles.meta}>
                 {item.style || 'Recitation'} · {count}/{TOTAL_SURAHS} surahs downloaded
               </Text>
@@ -161,11 +162,11 @@ export function RecitersScreen() {
 
   return (
     <Screen>
-      <View style={styles.header}>
-        <Text style={styles.title}>Reciters</Text>
-        <Text style={styles.subtitle}>Select and download reciters for offline playback.</Text>
-        {!isAudioSupported && <Text style={styles.error}>{WEB_AUDIO_MESSAGE}</Text>}
-      </View>
+      <TopBar
+        title="Reciters"
+        subtitle="Select and download reciters for offline playback."
+      />
+      {!isAudioSupported ? <Text style={styles.error}>{WEB_AUDIO_MESSAGE}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {loading && reciters.length === 0 ? (
         <View style={styles.center}>
@@ -191,16 +192,10 @@ export function RecitersScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: { padding: 16, borderBottomWidth: 1, borderBottomColor: theme.colours.border },
-  title: { color: theme.colours.text, fontSize: 22, fontWeight: '700' },
-  subtitle: { color: theme.colours.textMuted, marginTop: 4, fontSize: 13 },
   list: { padding: 12, paddingBottom: 30 },
   card: { backgroundColor: theme.colours.surface, borderRadius: theme.radius.md, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: theme.colours.border },
   cardSelected: { borderColor: theme.colours.primary },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: theme.colours.surfaceAlt },
-  avatarFallback: { width: 44, height: 44, borderRadius: 22, backgroundColor: theme.colours.primaryMuted, alignItems: 'center', justifyContent: 'center' },
-  avatarFallbackText: { color: theme.colours.text, fontSize: 13, fontWeight: '700' },
   name: { color: theme.colours.text, fontSize: 15, fontWeight: '600' },
   meta: { color: theme.colours.textMuted, fontSize: 12, marginTop: 4 },
   selectText: { color: theme.colours.primary, fontSize: 13, marginLeft: 10 },

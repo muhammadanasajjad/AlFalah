@@ -1,31 +1,37 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ImageSourcePropType, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '../theme';
+import { ReciterAvatar } from './ReciterAvatar';
 
 interface Props {
   visible: boolean;
   title: string;
   subtitle: string;
+  imageSource?: ImageSourcePropType | null;
   isPlaying: boolean;
   onToggle: () => void;
   onPrev: () => void;
   onNext: () => void;
+  onStop: () => void;
 }
 
 export function PlayerBar({
   visible,
   title,
   subtitle,
+  imageSource,
   isPlaying,
   onToggle,
   onPrev,
   onNext,
+  onStop,
 }: Props) {
   if (!visible) return null;
   return (
     <View style={styles.container}>
       <View style={styles.row}>
+        <ReciterAvatar name={title} source={imageSource} size={36} />
         <View style={styles.meta}>
           <Text style={styles.title} numberOfLines={1}>{title}</Text>
           <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text>
@@ -41,6 +47,9 @@ export function PlayerBar({
             <Ionicons name="play-skip-forward" size={18} color={theme.colours.text} />
           </Pressable>
         </View>
+        <Pressable onPress={onStop} style={[styles.ctrlBtn, styles.stopBtn]} accessibilityLabel="Stop recitation">
+          <Ionicons name="close" size={18} color={theme.colours.text} />
+        </Pressable>
       </View>
     </View>
   );
@@ -64,11 +73,12 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  meta: { flex: 1, paddingRight: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  meta: { flex: 1, paddingRight: 2 },
   title: { color: theme.colours.text, fontSize: 14, fontWeight: '600' },
   subtitle: { color: theme.colours.textMuted, fontSize: 12, marginTop: 2 },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stopBtn: { width: 32, height: 32, borderRadius: 16 },
   ctrlBtn: {
     width: 36,
     height: 36,
